@@ -12,7 +12,7 @@ const state = {
   socket: null,
   lobby: [],
   chat: [],
-  localUploads: false,
+  localUploads: true,
   toastTimer: null,
 };
 
@@ -136,7 +136,7 @@ function renderRoom() {
   const members = room?.members || [];
   $("#member-list").innerHTML = members.length ? members.map((member, index) => `
     <li class="member">
-      <span class="avatar" style="background:${["#8fb8ee","#f5b87d","#86ddc6","#d5a5ef"][index % 4]}">${esc(member.displayName.slice(0,1).toUpperCase())}</span>
+      <span class="avatar" style="background:${["#8fb8ee", "#f5b87d", "#86ddc6", "#d5a5ef"][index % 4]}">${esc(member.displayName.slice(0, 1).toUpperCase())}</span>
       <span class="member-info"><span class="member-name">${esc(member.displayName)}${member.isHost ? " · Chủ phòng" : ""}</span><span class="member-sub">${esc(member.botType === "builtin" ? `Bot tích hợp ${member.botLevel || ""}` : member.botType ? member.botType.toUpperCase() : "Chưa chọn bot")}</span></span>
       <span class="ready-tag ${member.ready ? "ready" : ""}">${esc(member.status)}</span>
     </li>`).join("") : '<li class="empty-row">Chưa có người chơi</li>';
@@ -189,13 +189,12 @@ function updateControls() {
   if (!room) return;
   const me = room.members.find((member) => member.playerId === room.currentPlayerId);
   const isHost = Boolean(room.isHost || me?.isHost);
-  const canLocalUpload = state.localUploads &&
-    ["localhost", "127.0.0.1", "::1"].includes(location.hostname) && isHost;
-  $("#local-code-panel").hidden = !canLocalUpload;
+  const inMatch = room.status === "playing" || room.status === "starting";
+
+  $("#local-code-panel").hidden = !state.localUploads;
   $("#close-room").hidden = !isHost;
   $("#start-game").disabled = !isHost ||
-    room.status === "playing" ||
-    room.status === "starting" ||
+    inMatch ||
     room.members.length < 2 ||
     room.members.some((member) => !member.ready);
   $("#start-note").textContent = !isHost
@@ -203,7 +202,7 @@ function updateControls() {
     : room.members.length < 2
       ? "Cần ít nhất 2 người chơi."
       : room.members.some((member) => !member.ready)
-        ? "Chờ mọi người chọn bot."
+        ? "Chờ mọi người nộp bot."
         : room.status === "playing"
           ? "Trận đang diễn ra."
           : "";
@@ -211,8 +210,14 @@ function updateControls() {
   $("#tick-interval").disabled = !isHost;
   $("#max-turns-input").disabled = !isHost;
   $("#copy-invite").disabled = false;
-  $("#builtin-bot").disabled = room.status === "playing" || room.status === "starting";
-  $("#select-bot").disabled = $("#builtin-bot").disabled;
+
+  $("#builtin-bot").disabled = inMatch;
+  $("#select-bot").disabled = inMatch;
+  $("#language").disabled = inMatch;
+  $("#bot-code").disabled = inMatch;
+  $("#bot-file").disabled = inMatch;
+  $("#upload-bot").disabled = inMatch;
+
   if (room.settings?.mapId) $("#map-select").value = room.settings.mapId;
   if (room.settings?.tickInterval) $("#tick-interval").value = room.settings.tickInterval;
   if (room.settings?.maxTurns) $("#max-turns-input").value = room.settings.maxTurns;
@@ -301,7 +306,7 @@ function fillSettings() {
 
 async function initialize() {
   const [config, maps] = await Promise.all([request("/api/config"), request("/api/maps")]);
-  state.localUploads = Boolean(config.botUploadsLocalOnly);
+  state.localUploads = Boolean(config.allowCustomJsBot ?? config.botUploadsLocalOnly);
   state.maps = maps.maps || [];
   state.bots = maps.botLevels || [];
   fillSettings();
@@ -394,6 +399,7 @@ $("#join-form").addEventListener("submit", async (event) => {
 
 $("#select-bot").addEventListener("click", async () => {
   if (!state.room) return;
+  clearError();
   try {
     const result = await request(`/api/rooms/${state.room.roomId}/bot`, {
       method: "POST",
@@ -409,6 +415,7 @@ $("#select-bot").addEventListener("click", async () => {
 
 $("#upload-bot").addEventListener("click", async () => {
   if (!state.room) return;
+  clearError();
   let code = $("#bot-code").value;
   const file = $("#bot-file").files[0];
   if (file) {
@@ -424,13 +431,13 @@ $("#upload-bot").addEventListener("click", async () => {
       method: "POST",
       body: JSON.stringify({
         code,
-        language: $("#language").value,
+        language: "js",
         fileName: file?.name || "",
       }),
     });
     state.room = { ...state.room, ...result.room };
     renderRoom();
-    toast(`Đã nộp bot ${result.language === "js" ? "JavaScript" : "Python"}.`);
+    toast("Đã nộp bot JavaScript.");
   } catch (error) {
     showError(error.message);
   }
@@ -438,6 +445,7 @@ $("#upload-bot").addEventListener("click", async () => {
 
 $("#start-game").addEventListener("click", async () => {
   if (!state.room) return;
+  clearError();
   try {
     const result = await request(`/api/rooms/${state.room.roomId}/start`, {
       method: "POST",
