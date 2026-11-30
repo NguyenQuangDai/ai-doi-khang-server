@@ -109,3 +109,17 @@ Bộ luyện tập KHÔNG giới hạn như lúc thi. Lúc thi bot của bạn c
   - Icon item: Lorc và Delapouite, game-icons.net, giấy phép CC BY 3.0
     (https://creativecommons.org/licenses/by/3.0/).
   - Node.js: giấy phép trong runtime/LICENSE.
+
+
+7. ĐẤU BOT ONLINE
+-----------------
+
+  - Chạy local: cài Node.js 22 trở lên, chạy `npm install`, sau đó `npm start`.
+    Mở http://localhost:3000. Online server tự khởi chạy lõi game nội bộ ở 127.0.0.1:4100.
+  - Render: deploy repository bằng Dockerfile. Web server lắng nghe `PORT` trên `0.0.0.0`;
+    lõi game chỉ lắng nghe loopback. `runtime/`, `node_modules/` và `tmp_bots/` không được commit.
+  - Hệ thống hiện chỉ chạy một trận tại một thời điểm. Các phòng khác có thể chờ đến khi trận
+    đang chạy kết thúc. Phòng không hoạt động tự đóng sau 10 phút.
+  - Để tránh chạy code từ người lạ trên máy chủ công khai, Render chỉ cho chọn bot tích hợp.
+    Nộp code JavaScript/Python tùy chỉnh chỉ bật local và chỉ chủ phòng truy cập từ máy chủ local
+    mới được nộp; mã nguồn được xóa sau lượt đầu tiên.

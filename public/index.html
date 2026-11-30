@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#07111f">
+    <title>AI Đối Kháng | Đấu bot online</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark">AI</span>
+        <span>AI Đối Kháng <i>|</i> Đấu bot online</span>
+      </a>
+      <div id="connection" class="connection"><span class="dot"></span><span>Đang kết nối</span></div>
+    </header>
+
+    <main class="layout">
+      <section class="arena panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">TRẬN ĐẤU TRỰC TIẾP</p>
+            <h1>Đấu trường</h1>
+          </div>
+          <div class="turn-badge"><strong id="turn">0</strong><span>lượt</span><i>/</i><span id="max-turns">200</span></div>
+        </div>
+        <div class="game-frame">
+          <iframe id="game-frame" src="/game-view/" title="Bản đồ trận đấu" loading="eager"></iframe>
+          <div id="game-placeholder" class="game-placeholder">
+            <div class="placeholder-icon">⌖</div>
+            <h2>Chưa có trận đấu</h2>
+            <p>Tạo phòng, mời người chơi và bắt đầu trận để xem bản đồ trực tiếp.</p>
+            <button class="button primary" data-open-room>Mở phòng online</button>
+          </div>
+        </div>
+        <div class="game-footer">
+          <span id="game-status" class="status-pill">Đang chờ phòng</span>
+          <span id="map-name">Chưa chọn bản đồ</span>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="panel room-card">
+          <div class="section-heading compact">
+            <div><p class="eyebrow">PHÒNG HIỆN TẠI</p><h2 id="room-title">Chưa vào phòng</h2></div>
+            <span id="room-count" class="count-pill">0/4</span>
+          </div>
+          <div id="room-summary" class="room-summary">Tạo phòng mới hoặc vào phòng từ sảnh chờ.</div>
+          <div class="button-row">
+            <button class="button primary" data-open-room>Phòng online</button>
+            <button id="lobby-shortcut" class="button secondary">Sảnh chờ</button>
+            <button id="replay" class="button secondary" hidden>Chơi lại</button>
+          </div>
+          <div class="subheading"><h3>Người chơi</h3><span id="ready-count">0/0 sẵn sàng</span></div>
+          <ul id="member-list" class="member-list"><li class="empty-row">Chưa có người chơi</li></ul>
+        </section>
+
+        <section class="panel score-card">
+          <div class="section-heading compact"><div><p class="eyebrow">TRẬN HIỆN TẠI</p><h2>Bảng điểm</h2></div><span class="score-icon">✦</span></div>
+          <ol id="score-list" class="score-list"><li class="empty-row">Bảng điểm sẽ xuất hiện khi trận bắt đầu.</li></ol>
+        </section>
+
+        <section class="panel chat-card">
+          <div class="section-heading compact"><div><p class="eyebrow">TRÒ CHUYỆN</p><h2>Chat phòng</h2></div><button id="chat-open" class="text-button">Mở chat</button></div>
+          <div id="chat-preview" class="chat-preview">Vào phòng để trò chuyện với mọi người.</div>
+        </section>
+      </aside>
+    </main>
+
+    <dialog id="room-dialog" class="dialog">
+      <div class="dialog-shell">
+        <div class="dialog-header">
+          <div><p class="eyebrow">AI ĐỐI KHÁNG</p><h2>Phòng online</h2></div>
+          <button class="icon-button" data-close-dialog aria-label="Đóng">×</button>
+        </div>
+        <div id="room-banner" class="room-banner" hidden>
+          <div><span class="eyebrow">MÃ PHÒNG</span><strong id="dialog-room-id"></strong></div>
+          <button id="copy-invite" class="button secondary">Chép liên kết mời</button>
+          <button id="close-room" class="button danger" hidden>Đóng phòng</button>
+        </div>
+        <nav class="tabs" aria-label="Nội dung phòng">
+          <button class="tab active" data-tab="online">Phòng online</button>
+          <button class="tab" data-tab="lobby">Sảnh chờ</button>
+          <button class="tab" data-tab="chat" id="chat-tab">Chat phòng</button>
+        </nav>
+        <section id="tab-online" class="tab-panel active">
+          <div id="entry-panel" class="entry-grid">
+            <form id="create-form" class="form-card">
+              <p class="eyebrow">BẮT ĐẦU PHÒNG MỚI</p><h3>Tạo phòng</h3>
+              <label>Tên hiển thị<input name="displayName" maxlength="24" autocomplete="nickname" required></label>
+              <label>Mật khẩu phòng<input name="password" type="password" minlength="8" maxlength="128" required></label>
+              <button class="button primary full" type="submit">Tạo phòng</button>
+            </form>
+            <form id="join-form" class="form-card">
+              <p class="eyebrow">ĐÃ CÓ MÃ PHÒNG?</p><h3>Vào phòng</h3>
+              <label>Mã phòng<input name="roomId" id="join-room-id" maxlength="16" autocomplete="off" required></label>
+              <label>Tên hiển thị<input name="displayName" maxlength="24" autocomplete="nickname" required></label>
+              <label>Mật khẩu phòng<input name="password" type="password" minlength="8" maxlength="128" required></label>
+              <button class="button primary full" type="submit">Vào phòng</button>
+            </form>
+          </div>
+          <div id="room-controls" class="room-controls" hidden>
+            <div class="room-columns">
+              <section class="form-card">
+                <p class="eyebrow">BOT CỦA BẠN</p><h3>Code bot</h3>
+                <p class="note">Mã nguồn bot được xóa sau lượt 1. Trên Render, chỉ bot tích hợp được hỗ trợ; code JS/Python tùy chỉnh chỉ chạy local từ máy chủ.</p>
+                <label>Bot tích hợp<select id="builtin-bot"></select></label>
+                <button id="select-bot" class="button secondary full">Dùng bot tích hợp</button>
+                <div id="local-code-panel" class="local-code-panel" hidden>
+                  <div class="divider"><span>hoặc nộp code bot local</span></div>
+                  <label>Ngôn ngữ<select id="language"><option value="auto">Tự nhận diện</option><option value="js">JavaScript</option><option value="py">Python</option></select></label>
+                  <label>Dán code bot<textarea id="bot-code" rows="8" spellcheck="false" placeholder="Dán code JavaScript hoặc Python (tối đa 64 KB)"></textarea></label>
+                  <label class="file-label">Tệp bot .js hoặc .py<input id="bot-file" type="file" accept=".js,.py,text/javascript,text/x-python"></label>
+                  <button id="upload-bot" class="button primary full">Tải bot lên</button>
+                  <div class="sample-links"><a href="/samples/bot.js" download>Mẫu JavaScript</a><a href="/samples/bot.py" download>Mẫu Python</a></div>
+                </div>
+              </section>
+              <section class="form-card">
+                <p class="eyebrow">CHỈ CHỦ PHÒNG</p><h3>Thiết lập trận mới</h3>
+                <label>Bản đồ<select id="map-select"></select></label>
+                <label>Thời gian mỗi lượt (ms)<input id="tick-interval" type="number" min="50" max="60000" value="750"></label>
+                <label>Số lượt tối đa<input id="max-turns-input" type="number" min="10" max="5000" value="200"></label>
+                <button id="start-game" class="button primary full">Bắt đầu</button>
+                <p id="start-note" class="note"></p>
+              </section>
+            </div>
+          </div>
+          <p id="dialog-error" class="error-message" role="alert" hidden></p>
+        </section>
+        <section id="tab-lobby" class="tab-panel" hidden>
+          <div class="section-heading compact"><div><p class="eyebrow">SẢNH CHỜ</p><h3>Phòng đang mở</h3></div><button id="refresh-lobby" class="text-button">Làm mới</button></div>
+          <div id="lobby-list" class="lobby-list"><p class="empty-row">Đang tải danh sách phòng…</p></div>
+        </section>
+        <section id="tab-chat" class="tab-panel" hidden>
+          <div id="chat-messages" class="chat-messages"><p class="empty-row">Vào phòng để bắt đầu chat.</p></div>
+          <form id="chat-form" class="chat-form"><input id="chat-input" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off" required><button class="button primary" type="submit">Gửi</button></form>
+        </section>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

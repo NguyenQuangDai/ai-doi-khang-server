@@ -1,0 +1,201 @@
+var N$ = { saber: 6, megabomb: 5, hourglass: 4, wing: 3, bomb: 3 },
+  AZ = (t, e) => {
+    let n = 1 / 0;
+    for (let a of t.others) {
+      let i =
+        ho(t, e, a.x, a.y) / (a.wing > 0 ? 2 : 1) + Math.max(a.stun, a.freeze);
+      n = Math.min(n, i);
+    }
+    return n;
+  },
+  zZ = (t) => {
+    let e = Wn(t),
+      n = t.me,
+      a = t.config.maxTurns - t.turn,
+      i = n.wing > 0 ? 2 : 1,
+      r = (t.state.slashes ?? []).map((v) => ({
+        y0: v.rows[0],
+        y1: v.rows[1],
+        left: v.turn - t.turn + 1,
+        by: v.by,
+      })),
+      o = (v, x) => {
+        let g = Math.floor(v / t.w);
+        return r.some((b) => b.left <= x && g >= b.y0 && g <= b.y1);
+      },
+      s = (v) => {
+        if (!gn(t, v)) return !1;
+        let x = ye(t, e, v);
+        return !(
+          t.myTrail.has(x) ||
+          it(t, x) ||
+          xn(t, x) ||
+          (t.grid[x] !== n.index && o(x, 8))
+        );
+      },
+      p = vn.filter(s);
+    if (!p.length)
+      return vn.find((v) => gn(t, v) && !t.myTrail.has(ye(t, e, v))) ?? null;
+    let u = bn(t, e, n.lastDir, void 0, !0) ?? bn(t, e, n.lastDir),
+      c = () =>
+        (u && p.includes(u.firstDir)) || (u?.firstDir && gn(t, u.firstDir))
+          ? u.firstDir
+          : p[0],
+      l = t.grid[e] === n.index;
+    if (n.trail.length && a <= Math.ceil((u?.dist ?? 0) / i) + 3) return c();
+    if (!n.trail.length && l && a <= 4) return null;
+    if (n.trail.length) {
+      let v = Math.ceil((u?.dist ?? 99) / i);
+      if ([...t.myTrail].some((x) => o(x, v + 2))) return c();
+    }
+    let d = p
+      .map((v) => ({ d: v, victim: t.enemyTrail.get(ye(t, e, v)) }))
+      .filter((v) => v.victim)
+      .sort((v, x) => x.victim.trail.length - v.victim.trail.length);
+    if (d[0]) return d[0].d;
+    {
+      let v = new Map();
+      for (let g of t.state.items) {
+        let b = Ht[g.type] ?? 1;
+        for (let w = 0; w < b; w++)
+          for (let k = 0; k < b; k++)
+            v.set(Ne(t, g.x + k, g.y + w), N$[g.type] ?? 2);
+      }
+      let x = new Map();
+      for (let g of t.state.upcoming ?? []) {
+        let b = Ht[g.type] ?? 1;
+        for (let w = 0; w < b; w++)
+          for (let k = 0; k < b; k++) {
+            let E = Ne(t, g.x + k, g.y + w);
+            (v.set(E, (N$[g.type] ?? 2) * 0.9), x.set(E, g.turn));
+          }
+      }
+      if (v.size) {
+        if (x.has(e) && x.get(e) >= t.turn && Gt(t, t.myTrail) > 2) return null;
+        let g = It(
+          t,
+          e,
+          n.lastDir,
+          (b) =>
+            !(!v.has(b) || (Ra(t.state.items, ...Oi(t, b)) < 0 && !x.has(b))),
+          (b) =>
+            !t.myTrail.has(b) &&
+            !it(t, b) &&
+            !xn(t, b) &&
+            (t.grid[b] === n.index || !o(b, 8)),
+          12,
+        );
+        if (g && p.includes(g.firstDir)) {
+          let b = v.get(g.target),
+            w = Math.ceil(g.dist / i),
+            k = x.has(g.target) ? x.get(g.target) - t.turn + 1 : 0,
+            E = Math.max(0, k - w),
+            j = w < AZ(t, g.target),
+            T = g.path.filter((Te) => t.grid[Te] !== n.index),
+            O =
+              t.grid[g.target] === n.index
+                ? { dist: 0 }
+                : bn(t, g.target, null, new Set(g.path)),
+            q = n.trail.length + T.length + (O?.dist ?? 1 / 0),
+            Kt = Math.ceil((g.dist + (O?.dist ?? 1 / 0)) / i) + E,
+            Tt = !T.length || Kt + 2 < Gt(t, [...t.myTrail, ...T]);
+          if (
+            j &&
+            Tt &&
+            q < Math.min(t.rules.maxTrail - 5, 60) &&
+            E <= 3 &&
+            b / (w + E + 1) >= 0.35
+          )
+            return g.firstDir;
+        }
+      }
+    }
+    if (n.trail.length <= 2) {
+      let v = It(
+        t,
+        e,
+        n.lastDir,
+        (g) => {
+          let b = t.enemyTrail.get(g);
+          return !!b && b.trail.length >= 5;
+        },
+        (g) => !t.myTrail.has(g) && !it(t, g) && !xn(t, g),
+        12,
+      ),
+        x = v && t.enemyTrail.get(v.target);
+      if (v && x && p.includes(v.firstDir) && Math.ceil(v.dist / i) < O$(t, x))
+        return v.firstDir;
+    }
+    if (!n.trail.length) {
+      if (!l) return c();
+      let v = (b) => {
+        let [w, k] = Oi(t, b),
+          E = 0;
+        for (let j = Math.max(0, k - 5); j <= Math.min(t.h - 1, k + 5); j++)
+          for (
+            let T = Math.max(0, w - 5);
+            T <= Math.min(t.w - 1, w + 5);
+            T++
+          ) {
+            let O = Ne(t, T, j),
+              q = t.grid[O];
+            q !== n.index &&
+              !t.blocked[O] &&
+              !o(O, 8) &&
+              (E += q >= 0 ? 1.5 : 1);
+          }
+        return E - 8 / Math.max(1, Gt(t, [b]));
+      },
+        x = p
+          .filter((b) => t.grid[ye(t, e, b)] !== n.index)
+          .map((b) => ({ d: b, v: v(ye(t, e, b)) + t.rnd() * 0.5 }))
+          .sort((b, w) => w.v - b.v);
+      return x[0] && x[0].v > 0
+        ? x[0].d
+        : (It(
+          t,
+          e,
+          n.lastDir,
+          (b) => t.grid[b] !== n.index,
+          (b) => !it(t, b),
+        )?.firstDir ?? p[0]);
+    }
+    let h = Gt(t, t.myTrail),
+      m = Math.min(t.rules.maxTrail - 5, n.wing > 0 ? 80 : 60);
+    if (!u || Math.ceil(u.dist / i) + 2 >= h || n.trail.length + u.dist >= m)
+      return c();
+    let f = null;
+    for (let v of p) {
+      let x = ye(t, e, v),
+        g;
+      if (t.grid[x] === n.index) g = ob(t, []) / n.trail.length;
+      else {
+        let b = bn(t, x, v, new Set([x]), !0);
+        if (
+          !b ||
+          b.path.some(
+            (k) => t.grid[k] !== n.index && o(k, Math.ceil(b.dist / i) + 2),
+          )
+        )
+          continue;
+        let w = Gt(t, [...t.myTrail, x]);
+        if (Math.ceil(b.dist / i) + 2 >= w || n.trail.length + 1 + b.dist > m)
+          continue;
+        g = ob(t, [x, ...b.path]) / (n.trail.length + 1 + b.dist);
+      }
+      ((g += t.rnd() * 0.01), (!f || g > f.score) && (f = { d: v, score: g }));
+    }
+    return f?.d ?? c();
+  },
+  D$ = {
+    level: {
+      id: "insane",
+      name: "Si\xEAu kh\u1EE7ng khi\u1EBFp",
+      description:
+        "\u0110\u1ECDc b\u1EA3n \u0111\u1ED3: n\xE9 d\u1EA3i ki\u1EBFm laser s\u1EAFp ch\xE9m, canh item s\u1EAFp xu\u1EA5t hi\u1EC7n, tranh item \u0111\xE1ng gi\xE1, s\u0103n \u0111\u01B0\u1EDDng v\u1EBD d\xE0i, v\xF2ng kh\xE9p c\xF3 l\u1EE3i nh\u1EA5t",
+    },
+    pick: zZ,
+  };
+var ru = A$([P$, au, z$, D$]),
+  vQ = ru.levels,
+  xQ = ru.decide;
