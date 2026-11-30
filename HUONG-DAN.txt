@@ -1,0 +1,111 @@
+AI ĐỐI KHÁNG - BỘ LUYỆN TẬP (game Hành trình chinh phục đại dương)
+==================================================
+
+Bộ này chạy hoàn toàn trên máy của bạn, không cần Internet, không cần cài Node.js.
+Bản Windows có sẵn Python 3.12 (thư mục runtime\python): viết bot Python cũng không cần cài gì.
+Bản Linux dùng python3 có sẵn trên máy (Ubuntu đã có; nếu chưa: sudo apt install python3).
+Bot viết ở đây chạy được ngay trong giải: API, luật chơi và bot mẫu giống hệt bản thi.
+
+
+1. BẮT ĐẦU
+----------
+
+  1. Mở bộ luyện tập:
+       Windows: bấm đúp "1-Mo-luyen-tap.bat". Trình duyệt mở http://localhost:4100
+       Linux:   bash mo-luyen-tap.sh  (rồi mở http://localhost:4100 nếu trình duyệt không tự mở)
+  2. Trên trang web, bấm "Code bot" ở đầu trang: chọn file bots/bot.js hoặc bots/bot.py, sửa code,
+     Ctrl + S để lưu.
+  3. Bấm "Thiết lập trận mới": ở chỗ "Bot của bạn" chọn file bot cần nạp, bấm "Tạo trận mới".
+     Bot được chạy luôn.
+  4. Bấm "Bắt đầu". Log của bot (console.log / print) hiện dưới bảng điểm và trong hộp Code bot.
+     Bot lỗi (thoát) khi trận chưa kết thúc thì tự chạy lại sau 2 giây (lỗi liên tiếp thì chờ lâu
+     dần, tối đa 30 giây), giống hệ thống thi. Bấm "Dừng bot" trong hộp Code bot để thôi.
+
+Giữ cửa sổ "Mo luyen tap" mở trong lúc luyện. Đóng cửa sổ đó là tắt bộ luyện tập (và bot đang chạy).
+
+Hộp Code bot đọc và ghi thẳng vào thư mục bots. Muốn dùng trình soạn thảo riêng (VS Code...)
+thì chọn "Tự chạy ngoài" ở chỗ của bạn khi tạo trận, sửa file trong thư mục bots rồi chạy bot
+bằng file chạy:
+       Windows: bấm đúp "2-Chay-bot-JS.bat" hoặc "3-Chay-bot-Python.bat"
+       Linux:   bash chay-bot-js.sh   hoặc   bash chay-bot-python.sh
+Khi đó log hiện trong cửa sổ của file chạy bot. Đừng chạy cùng một chỗ (me) bằng cả hai cách.
+
+
+2. VIẾT BOT
+-----------
+
+  - Sửa bots/bot.js hoặc bots/bot.py. Code mẫu chạy vòng lên, phải, xuống, trái.
+  - Chiến thuật viết trong hàm decide(). Phần gọi API và vòng lặp main() nên giữ nguyên,
+    chỉ sửa trong khối xử lý khi status === 'playing'.
+  - Bot đọc 4 biến môi trường (file chạy bot đã đặt sẵn):
+        API_URL=http://127.0.0.1:4100/api   GAME_ID=local   PLAYER_ID=me   PLAYER_TOKEN=local
+    Trong giải, hệ thống tự đặt 4 biến này: KHÔNG ghi cứng các giá trị trên vào code.
+  - Chi tiết API và luật: xem tài liệu ban tổ chức gửi (BOT_API, luật Hành trình chinh phục đại dương).
+
+
+3. THIẾT LẬP TRẬN
+-----------------
+
+Trên trang web, bấm nút "Thiết lập trận mới" ở đầu trang (mở hộp thoại):
+  - Các chỗ: Bot của bạn (me), Bot của bạn 2, 3, 4 (me2, me3, me4), 4 mức bot hệ thống, Trống.
+    Cần ít nhất 2 chỗ không trống. Đặt cả 4 chỗ là bot hệ thống để xem các bot đấu nhau.
+  - Bấm "Tạo trận mới": tạo được thì hộp thoại đóng và đầu trang báo "Đã tạo trận mới"; lỗi thì hiện ngay
+    trong hộp thoại. Tạo xong mới bấm "Bắt đầu".
+  - Bản đồ:
+      Cơ bản 30 x 30            không có item lúc đầu, cứ 3 lượt thêm 1 item (tối đa 12)
+      Nhỏ 25 x 25               ít item: cứ 8 lượt thêm 1 item (tối đa 5)
+      Quần đảo 40 x 40          nhiều đảo nhỏ rải đối xứng, cứ 5 lượt 1 item (tối đa 10)
+      Vịnh kho báu 30 x 30      item chỉ xuất hiện trong 4 vịnh có đảo che, mỗi vịnh một lối vào
+      Bad Apple 56 x 54         dựng từ hình Bad Apple, ô đen là đá; item như bản đồ cơ bản
+      ARAM Mayhem 30 x 30       chỉ một hành lang cao 20 ô ở giữa; cứ 2 lượt 1 item (tối đa 16)
+      Mê cung đảo 50 x 50       đảo xếp thành mê cung đối xứng, hành lang rộng 2 ô; cứ 4 lượt 1 item
+  - Tốc độ lượt, số lượt.
+
+Cho tối đa 4 phiên bản bot của bạn đấu nhau: đặt các chỗ là "Bot của bạn 2, 3, 4" (me2, me3,
+me4). Ở ô chọn file của từng chỗ, chọn "Chọn file trên máy..." để nạp thẳng một file .js / .py
+bất kỳ trên máy (tối đa 64 KB). Bộ luyện tập kiểm tra file (đuôi, kích thước, cú pháp), báo lỗi
+kèm số dòng nếu sai, rồi chép vào thư mục bots (không ghi đè file sẵn có: trùng tên thì thêm số,
+ví dụ bot-2.js). Cách khác: chép bots/bot.js thành bots/bot2.js, bot3.js... (file mới hiện trong
+danh sách khi tải lại trang), rồi chọn file cho từng chỗ khi tạo trận (hoặc trong hộp Code bot:
+chọn file, "Chạy ở chỗ" là me2 / me3 / me4, bấm "Chạy bot"). Hoặc dùng file chạy:
+  Windows:  2-Chay-bot-JS.bat bots\bot2.js me2      (me3, me4 tương tự)
+  Linux:    bash chay-bot-js.sh bots/bot2.js me2    (me3, me4 tương tự)
+
+
+4. KHÁC VỚI LÚC THI
+-------------------
+
+Bộ luyện tập KHÔNG giới hạn như lúc thi. Lúc thi bot của bạn chạy trong môi trường riêng:
+  - Chỉ dùng được thư viện chuẩn. JavaScript (Node 22) có thêm axios, socket.io-client.
+    Python 3.12 có thêm requests, python-socketio. Thư viện khác (numpy...) sẽ làm bot lỗi.
+  - Không có Internet, chỉ gọi được API_URL.
+  - Tối đa 256 MB RAM, 0.5 nhân CPU, code tối đa 64 KB một file.
+  - Bot lỗi (thoát) giữa trận thì hệ thống tự chạy lại cùng phiên bản code sau 2 giây (lỗi liên
+    tiếp thì chờ lâu dần, tối đa 30 giây). Trong lúc chờ, tàu đứng yên.
+  - Đối thủ lúc thi là bot của các đội khác. Bộ luyện tập có đủ 4 bot hệ thống như trên hệ thống thi:
+      Đứng yên          không di chuyển, để tập săn và khép vùng
+      Trung bình        vẽ hình chữ nhật nhỏ rồi về, phá đường vẽ ngay cạnh
+      Tấn công          ưu tiên phá đường vẽ của người khác, bám theo đối thủ đang ra ngoài
+      Siêu khủng khiếp  né dải kiếm laser, canh item sắp xuất hiện, tranh item, vòng khép có lợi nhất
+
+
+5. GẶP LỖI
+----------
+
+  - "Cổng 4100 đang được dùng": bộ luyện tập đang mở ở cửa sổ khác, hoặc chương trình khác
+    dùng cổng này. Chạy với cổng khác:  1-Mo-luyen-tap.bat --port 4200  rồi sửa API_URL
+    trong file chạy bot thành http://127.0.0.1:4200/api
+  - Bot báo "Lỗi: fetch failed" / "Connection refused": cửa sổ "Mo luyen tap" chưa mở.
+  - Lệnh bị từ chối: bot mẫu in lý do ra log (khung log dưới bảng điểm, hoặc cửa sổ chạy bot)
+    (quay đầu 180 độ, đi vào tường/đá, ra ngoài bản đồ, đang choáng...).
+  - Windows cảnh báo khi mở file .bat: bấm "More info" -> "Run anyway".
+  - Python trên Linux: "Chưa cài Python 3" -> sudo apt install python3. (Bản Windows có sẵn Python.)
+  - Python đi kèm bản Windows chỉ có thư viện chuẩn, không cài thêm thư viện được (giống lúc thi).
+
+
+6. GHI CÔNG
+-----------
+
+  - Icon item: Lorc và Delapouite, game-icons.net, giấy phép CC BY 3.0
+    (https://creativecommons.org/licenses/by/3.0/).
+  - Node.js: giấy phép trong runtime/LICENSE.

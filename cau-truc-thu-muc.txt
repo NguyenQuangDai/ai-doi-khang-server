@@ -1,0 +1,186 @@
+AI-Doi-Khang-LuyenTap-windows\
+|-- app\
+|   |-- web\
+|   |   |-- assets\
+|   |   |   |-- familjen-grotesk-latin-500-normal-BASv1Bog.woff2
+|   |   |   |-- familjen-grotesk-latin-500-normal-BJWE1t8Q.woff
+|   |   |   |-- familjen-grotesk-latin-600-normal-Cchso0CV.woff
+|   |   |   |-- familjen-grotesk-latin-600-normal-DR8FYmV8.woff2
+|   |   |   |-- familjen-grotesk-latin-ext-500-normal-B6Onzdxd.woff
+|   |   |   |-- familjen-grotesk-latin-ext-500-normal-C6C0U28C.woff2
+|   |   |   |-- familjen-grotesk-latin-ext-600-normal-Bm1Bk2lg.woff
+|   |   |   |-- familjen-grotesk-latin-ext-600-normal-K2kKrvU3.woff2
+|   |   |   |-- familjen-grotesk-vietnamese-500-normal-Cv-94wkS.woff
+|   |   |   |-- familjen-grotesk-vietnamese-500-normal-D4oly79D.woff2
+|   |   |   |-- familjen-grotesk-vietnamese-600-normal-Cf5LI1HU.woff2
+|   |   |   |-- familjen-grotesk-vietnamese-600-normal-DD7qc10H.woff
+|   |   |   |-- ibm-plex-sans-cyrillic-400-normal-BTotfTJu.woff
+|   |   |   |-- ibm-plex-sans-cyrillic-400-normal-DZqxrq2p.woff2
+|   |   |   |-- ibm-plex-sans-cyrillic-500-normal-ByOcLdNv.woff
+|   |   |   |-- ibm-plex-sans-cyrillic-500-normal-CocWQlwt.woff2
+|   |   |   |-- ibm-plex-sans-cyrillic-ext-400-normal-Dsrv2Tcn.woff
+|   |   |   |-- ibm-plex-sans-cyrillic-ext-400-normal-g30qAdWV.woff2
+|   |   |   |-- ibm-plex-sans-cyrillic-ext-500-normal-Cs5J6C77.woff2
+|   |   |   |-- ibm-plex-sans-cyrillic-ext-500-normal-DB5PtV2g.woff
+|   |   |   |-- ibm-plex-sans-greek-400-normal-_efipK4i.woff2
+|   |   |   |-- ibm-plex-sans-greek-400-normal-D9ESIMu3.woff
+|   |   |   |-- ibm-plex-sans-greek-500-normal-CuWXN6rf.woff
+|   |   |   |-- ibm-plex-sans-greek-500-normal-JMMifIXV.woff2
+|   |   |   |-- ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
+|   |   |   |-- ibm-plex-sans-latin-400-normal-CYLoc0-x.woff
+|   |   |   |-- ibm-plex-sans-latin-500-normal-6ng42L7E.woff2
+|   |   |   |-- ibm-plex-sans-latin-500-normal-BgVn5rGT.woff
+|   |   |   |-- ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
+|   |   |   |-- ibm-plex-sans-latin-ext-400-normal-RBey6euL.woff
+|   |   |   |-- ibm-plex-sans-latin-ext-500-normal-D0aIdm-b.woff
+|   |   |   |-- ibm-plex-sans-latin-ext-500-normal-DakdToA3.woff2
+|   |   |   |-- ibm-plex-sans-vietnamese-400-normal-DG4YqDda.woff2
+|   |   |   |-- ibm-plex-sans-vietnamese-400-normal-fK1oJ5dG.woff
+|   |   |   |-- ibm-plex-sans-vietnamese-500-normal-BEb3_waV.woff
+|   |   |   |-- ibm-plex-sans-vietnamese-500-normal-e4dixQRQ.woff2
+|   |   |   |-- jetbrains-mono-cyrillic-400-normal-BEIGL1Tu.woff2
+|   |   |   |-- jetbrains-mono-cyrillic-400-normal-ugxPyKxw.woff
+|   |   |   |-- jetbrains-mono-cyrillic-500-normal-DJqRU3vO.woff
+|   |   |   |-- jetbrains-mono-cyrillic-500-normal-DmUKJPL_.woff2
+|   |   |   |-- jetbrains-mono-greek-400-normal-B9oWc5Lo.woff
+|   |   |   |-- jetbrains-mono-greek-400-normal-C190GLew.woff2
+|   |   |   |-- jetbrains-mono-greek-500-normal-D7SFKleX.woff
+|   |   |   |-- jetbrains-mono-greek-500-normal-JpySY46c.woff2
+|   |   |   |-- jetbrains-mono-latin-400-normal-6-qcROiO.woff
+|   |   |   |-- jetbrains-mono-latin-400-normal-V6pRDFza.woff2
+|   |   |   |-- jetbrains-mono-latin-500-normal-BWZEU5yA.woff2
+|   |   |   |-- jetbrains-mono-latin-500-normal-CJOVTJB7.woff
+|   |   |   |-- jetbrains-mono-latin-ext-400-normal-Bc8Ftmh3.woff2
+|   |   |   |-- jetbrains-mono-latin-ext-400-normal-fXTG6kC5.woff
+|   |   |   |-- jetbrains-mono-latin-ext-500-normal-ckzbgY84.woff
+|   |   |   |-- jetbrains-mono-latin-ext-500-normal-Cut-4mMH.woff2
+|   |   |   |-- jetbrains-mono-vietnamese-400-normal-CqNFfHCs.woff
+|   |   |   |-- jetbrains-mono-vietnamese-500-normal-DNRqzVM1.woff
+|   |   |   |-- kit-B2C55_9C.js
+|   |   |   \-- kit-CrsSnBmt.css
+|   |   |-- sprites\
+|   |   |   \-- gundam\
+|   |   |       |-- 000.png
+|   |   |       |-- 001.png
+|   |   |       |-- 002.png
+|   |   |       |-- 003.png
+|   |   |       |-- 004.png
+|   |   |       |-- 005.png
+|   |   |       |-- 006.png
+|   |   |       |-- 007.png
+|   |   |       |-- 008.png
+|   |   |       |-- 009.png
+|   |   |       |-- 010.png
+|   |   |       |-- 011.png
+|   |   |       |-- 012.png
+|   |   |       |-- 013.png
+|   |   |       |-- 014.png
+|   |   |       |-- 015.png
+|   |   |       |-- 016.png
+|   |   |       |-- 017.png
+|   |   |       |-- 018.png
+|   |   |       |-- 019.png
+|   |   |       |-- 020.png
+|   |   |       |-- 021.png
+|   |   |       |-- 022.png
+|   |   |       |-- 023.png
+|   |   |       |-- 024.png
+|   |   |       |-- 025.png
+|   |   |       |-- 026.png
+|   |   |       |-- 027.png
+|   |   |       |-- 028.png
+|   |   |       |-- 029.png
+|   |   |       |-- 030.png
+|   |   |       |-- 031.png
+|   |   |       |-- 032.png
+|   |   |       |-- 033.png
+|   |   |       |-- 034.png
+|   |   |       |-- 035.png
+|   |   |       |-- 036.png
+|   |   |       |-- 037.png
+|   |   |       |-- 038.png
+|   |   |       |-- 039.png
+|   |   |       |-- 040.png
+|   |   |       |-- 041.png
+|   |   |       |-- 042.png
+|   |   |       |-- 043.png
+|   |   |       |-- 044.png
+|   |   |       |-- 045.png
+|   |   |       |-- 046.png
+|   |   |       |-- 047.png
+|   |   |       |-- 048.png
+|   |   |       |-- 049.png
+|   |   |       |-- 050.png
+|   |   |       |-- 051.png
+|   |   |       |-- 052.png
+|   |   |       |-- 053.png
+|   |   |       |-- 054.png
+|   |   |       |-- 055.png
+|   |   |       |-- 056.png
+|   |   |       |-- 057.png
+|   |   |       |-- 058.png
+|   |   |       |-- 059.png
+|   |   |       |-- 060.png
+|   |   |       |-- 061.png
+|   |   |       |-- 062.png
+|   |   |       |-- 063.png
+|   |   |       |-- 064.png
+|   |   |       |-- 065.png
+|   |   |       |-- 066.png
+|   |   |       |-- 067.png
+|   |   |       |-- 068.png
+|   |   |       \-- 069.png
+|   |   |-- bg.webp
+|   |   |-- icon.svg
+|   |   \-- index.html
+|   \-- server.js
+|-- bots\
+|   |-- bot.js
+|   |-- bot.py
+|   |-- bot_tancong.js
+|   |-- bot-Dung.js
+|   |-- botProTurbo.js
+|   \-- botProUpdate.js
+|-- runtime\
+|   |-- python\
+|   |   |-- _asyncio.pyd
+|   |   |-- _bz2.pyd
+|   |   |-- _ctypes.pyd
+|   |   |-- _decimal.pyd
+|   |   |-- _elementtree.pyd
+|   |   |-- _hashlib.pyd
+|   |   |-- _lzma.pyd
+|   |   |-- _msi.pyd
+|   |   |-- _multiprocessing.pyd
+|   |   |-- _overlapped.pyd
+|   |   |-- _queue.pyd
+|   |   |-- _socket.pyd
+|   |   |-- _sqlite3.pyd
+|   |   |-- _ssl.pyd
+|   |   |-- _uuid.pyd
+|   |   |-- _wmi.pyd
+|   |   |-- _zoneinfo.pyd
+|   |   |-- libcrypto-3.dll
+|   |   |-- libffi-8.dll
+|   |   |-- libssl-3.dll
+|   |   |-- LICENSE.txt
+|   |   |-- pyexpat.pyd
+|   |   |-- python.cat
+|   |   |-- python.exe
+|   |   |-- python3.dll
+|   |   |-- python312._pth
+|   |   |-- python312.dll
+|   |   |-- python312.zip
+|   |   |-- pythonw.exe
+|   |   |-- select.pyd
+|   |   |-- sqlite3.dll
+|   |   |-- unicodedata.pyd
+|   |   |-- vcruntime140.dll
+|   |   |-- vcruntime140_1.dll
+|   |   \-- winsound.pyd
+|   |-- LICENSE
+|   \-- node.exe
+|-- 1-Mo-luyen-tap.bat
+|-- 2-Chay-bot-JS.bat
+|-- 3-Chay-bot-Python.bat
+\-- HUONG-DAN.txt
