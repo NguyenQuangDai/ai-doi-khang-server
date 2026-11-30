@@ -707,7 +707,7 @@ function createApp() {
   const app = express();
   const server = http.createServer(app);
   io = new Server(server, { serveClient: true });
-  app.use(express.json({ limit: "70kb" }));
+  app.use(express.json({ limit: "256kb" }));
 
   app.get("/api/config", (req, res) => {
     res.json({

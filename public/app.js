@@ -51,6 +51,8 @@ function showError(message) {
   const error = $("#dialog-error");
   error.textContent = message;
   error.hidden = false;
+  error.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  toast(message);
 }
 
 function clearError() {
