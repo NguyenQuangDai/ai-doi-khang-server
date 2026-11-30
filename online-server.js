@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const http = require("node:http");
-const { spawn, spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const express = require("express");
 const { Server } = require("socket.io");
 
@@ -14,16 +14,17 @@ const CORE_DIR = path.join(ROOT, "app");
 const CORE_WEB_DIR = path.join(CORE_DIR, "web");
 const PUBLIC_DIR = path.join(ROOT, "public");
 const BOT_TMP_DIR = path.join(ROOT, "tmp_bots");
+
 const CORE_PORT = Number(process.env.GAME_PORT) || 4100;
 const HOST = process.env.HOST || "0.0.0.0";
 const PORT = Number(process.env.PORT) || 3000;
-const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const ALLOW_CUSTOM_JS_BOT = process.env.ALLOW_BOT_RUNNER !== "false";
+
 const ROOM_CAPACITY = 4;
 const ROOM_TTL_MS = 10 * 60 * 1000;
 const MAX_CODE_BYTES = 64 * 1024;
 const MAX_CHAT_LENGTH = 500;
 const CORE_URL = `http://127.0.0.1:${CORE_PORT}`;
-const BOT_UPLOADS_LOCAL = !IS_PRODUCTION;
 
 const rooms = new Map();
 const sessions = new Map();
@@ -45,11 +46,6 @@ class HttpError extends Error {
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const randomHex = (bytes) => crypto.randomBytes(bytes).toString("hex");
 
-function isLoopback(req) {
-  const address = req.socket.remoteAddress || "";
-  return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address);
-}
-
 function getToken(req) {
   const authorization = req.get("authorization") || "";
   return authorization.startsWith("Bearer ")
@@ -68,7 +64,9 @@ function requireSession(req, res, next) {
 }
 
 function normalizeName(value) {
-  if (typeof value !== "string") throw new HttpError(400, "Tên hiển thị không hợp lệ.");
+  if (typeof value !== "string") {
+    throw new HttpError(400, "Tên hiển thị không hợp lệ.");
+  }
   const name = value.trim().replace(/\s+/g, " ");
   if (!name || name.length > 24) {
     throw new HttpError(400, "Tên hiển thị phải có từ 1 đến 24 ký tự.");
@@ -91,9 +89,7 @@ function verifyPassword(password, storedHash) {
 async function coreRequest(route, options = {}) {
   const response = await fetch(`${CORE_URL}${route}`, {
     method: options.method || "GET",
-    headers: options.body
-      ? { "content-type": "application/json" }
-      : undefined,
+    headers: options.body ? { "content-type": "application/json" } : undefined,
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: AbortSignal.timeout(options.timeout || 5000),
   });
@@ -107,8 +103,10 @@ async function coreRequest(route, options = {}) {
   return body;
 }
 
-async function getCoreInfo() {
-  if (coreInfoCache && Date.now() - coreInfoCacheAt < 5000) return coreInfoCache;
+async function getCoreInfo(force = false) {
+  if (!force && coreInfoCache && Date.now() - coreInfoCacheAt < 5000) {
+    return coreInfoCache;
+  }
   coreInfoCache = await coreRequest("/api/kit/info");
   coreInfoCacheAt = Date.now();
   return coreInfoCache;
@@ -153,7 +151,7 @@ function roomSnapshot(room, includePrivate = false) {
       displayName: member.displayName,
       isHost: member.id === room.hostPlayerId,
       ready: member.ready,
-      botType: member.customBot ? member.customBot.language : member.botLevel ? "builtin" : null,
+      botType: member.customBot ? "js" : member.botLevel ? "builtin" : null,
       botLevel: member.botLevel,
       status: member.ready ? "Đã nộp bot" : "Chờ bot",
     })),
@@ -173,7 +171,9 @@ function lobbySnapshot() {
       playerCount: room.members.length,
       capacity: ROOM_CAPACITY,
       status: room.gameStatus,
-      hostName: room.members.find((member) => member.id === room.hostPlayerId)?.displayName || "Chủ phòng",
+      hostName:
+        room.members.find((member) => member.id === room.hostPlayerId)?.displayName ||
+        "Chủ phòng",
       createdAt: room.createdAt,
     }));
 }
@@ -234,26 +234,69 @@ function createRoomState(id, passwordHash, member) {
     settings: { mapId: null, tickInterval: 750, maxTurns: 200 },
     submissionLog: [],
     runnerOutput: [],
-    botProcess: null,
-    botFile: null,
     seatMap: [],
     lastTurn: -1,
   };
+}
+
+function appendOutput(room, stream, text) {
+  const entry = { stream, text: String(text).slice(0, 4000), at: Date.now() };
+  room.runnerOutput.push(entry);
+  if (room.runnerOutput.length > 120) {
+    room.runnerOutput.splice(0, room.runnerOutput.length - 120);
+  }
+  io?.to(`room:${room.id}`).emit("room:output", entry);
+}
+
+function stopMemberBot(member) {
+  const child = member.botProcess;
+  if (!child) return;
+  member.botProcess = null;
+  if (child.exitCode !== null) return;
+  child.kill("SIGTERM");
+  const killTimer = setTimeout(() => {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  }, 2000);
+  killTimer.unref?.();
+}
+
+function stopAllBots(room) {
+  for (const member of room.members) {
+    stopMemberBot(member);
+  }
+}
+
+async function cleanupRoomBotFiles(room) {
+  for (const member of room.members) {
+    if (member.customBot?.filePath) {
+      try {
+        await fs.promises.unlink(member.customBot.filePath);
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          console.error("Could not remove bot source:", error.message);
+        }
+      }
+      member.customBot.filePath = null;
+    }
+  }
 }
 
 async function deleteRoom(roomId) {
   const room = rooms.get(roomId);
   if (!room) return;
   if (room.expiryTimer) clearTimeout(room.expiryTimer);
+  stopAllBots(room);
   if (activeRoomId === roomId) {
-    if (room.botProcess) stopBot(room);
     await coreRequest("/api/kit/stop", { method: "POST" }).catch((error) =>
       console.error("Could not stop game core while closing room:", error.message),
     );
     activeRoomId = null;
   }
   try {
-    await fs.promises.rm(path.join(BOT_TMP_DIR, roomId), { recursive: true, force: true });
+    await fs.promises.rm(path.join(BOT_TMP_DIR, roomId), {
+      recursive: true,
+      force: true,
+    });
   } catch (error) {
     console.error("Could not remove temporary room bot files:", error.message);
   }
@@ -265,26 +308,15 @@ async function deleteRoom(roomId) {
   emitLobby();
 }
 
-function appendOutput(room, stream, chunk) {
-  const text = chunk.toString("utf8");
-  room.runnerOutput.push({ stream, text: text.slice(0, 4000), at: Date.now() });
-  if (room.runnerOutput.length > 100) room.runnerOutput.splice(0, room.runnerOutput.length - 100);
-  io?.to(`player:${room.hostPlayerId}`).emit("room:output", room.runnerOutput.slice(-1)[0]);
+function getNodeRuntime() {
+  if (process.platform === "win32") {
+    const candidate = path.join(ROOT, "runtime", "node.exe");
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return process.execPath || "node";
 }
 
-function stopBot(room) {
-  const child = room.botProcess;
-  if (!child) return;
-  room.botProcess = null;
-  if (child.exitCode !== null) return;
-  child.kill("SIGTERM");
-  const killTimer = setTimeout(() => {
-    if (child.exitCode === null) child.kill("SIGKILL");
-  }, 2000);
-  killTimer.unref?.();
-}
-
-function safeChildEnvironment(bot, playerId, playerToken, gameId) {
+function safeChildEnvironment(playerId, playerToken, gameId) {
   const env = {
     API_URL: `${CORE_URL}/api`,
     GAME_ID: gameId,
@@ -295,57 +327,47 @@ function safeChildEnvironment(bot, playerId, playerToken, gameId) {
   for (const key of ["SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  if (bot.language === "py") {
-    env.PYTHONIOENCODING = "utf-8";
-    env.PYTHONUNBUFFERED = "1";
-  }
   return env;
 }
 
-function getRuntime(language) {
-  if (process.platform === "win32") {
-    const candidate =
-      language === "js"
-        ? path.join(ROOT, "runtime", "node.exe")
-        : path.join(ROOT, "runtime", "python", "python.exe");
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return language === "js" ? "node" : "python3";
-}
-
-function startBot(room, member, coreInfo) {
+function startMemberBot(room, member, humanSeat, gameId) {
   const bot = member.customBot;
-  if (!bot || !room.botFile) return;
-  const human = (coreInfo.humans || []).find((player) => player.code === "me");
-  if (!human) throw new Error("Game core did not provide the host player token.");
-  const executable = getRuntime(bot.language);
-  const args = bot.language === "js" ? [room.botFile] : [room.botFile];
-  const child = spawn(executable, args, {
+  if (!bot || !bot.filePath) return;
+  if (!humanSeat || !humanSeat.token) {
+    throw new HttpError(500, `Không lấy được token trận đấu cho ${member.displayName}.`);
+  }
+  const executable = getNodeRuntime();
+  const gamePlayerId = humanSeat.playerId || humanSeat.code || "me";
+  const child = spawn(executable, ["--max-old-space-size=64", bot.filePath], {
     cwd: ROOT,
-    env: safeChildEnvironment(bot, "me", human.token, coreInfo.gameId),
+    env: safeChildEnvironment(gamePlayerId, humanSeat.token, gameId),
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
-  room.botProcess = child;
-  child.stdout.on("data", (chunk) => appendOutput(room, "stdout", chunk));
-  child.stderr.on("data", (chunk) => appendOutput(room, "stderr", chunk));
-  child.on("error", (error) => appendOutput(room, "system", `Không chạy được bot: ${error.message}`));
+  member.botProcess = child;
+  child.stdout.on("data", (chunk) =>
+    appendOutput(room, "stdout", `[${member.displayName}] ${chunk.toString("utf8")}`),
+  );
+  child.stderr.on("data", (chunk) =>
+    appendOutput(room, "stderr", `[${member.displayName}] ${chunk.toString("utf8")}`),
+  );
+  child.on("error", (error) =>
+    appendOutput(room, "system", `[${member.displayName}] Lỗi chạy bot: ${error.message}`),
+  );
   child.on("exit", (code, signal) => {
-    if (room.botProcess === child) room.botProcess = null;
-    appendOutput(room, "system", `Bot kết thúc (code=${code}, signal=${signal || "none"}).`);
+    if (member.botProcess === child) member.botProcess = null;
+    appendOutput(
+      room,
+      "system",
+      `[${member.displayName}] Bot dừng (code=${code}, signal=${signal || "none"}).`,
+    );
   });
 }
 
 async function finishActiveRoom(room, status) {
-  stopBot(room);
-  if (room.botFile) {
-    try {
-      await fs.promises.unlink(room.botFile);
-    } catch (error) {
-      if (error.code !== "ENOENT") console.error("Could not remove bot source after match:", error.message);
-    }
-    room.botFile = null;
-  }
+  stopAllBots(room);
+  await cleanupRoomBotFiles(room);
+
   let result = null;
   try {
     result = await coreRequest("/api/game/local/result");
@@ -361,6 +383,7 @@ async function finishActiveRoom(room, status) {
   } catch (error) {
     console.error("Could not load finished game result:", error.message);
   }
+
   room.result = result;
   room.gameStatus = "finished";
   room.gameState = { status, state: null, leaderboard: result?.finalScores || [] };
@@ -403,6 +426,7 @@ async function pollGame() {
       if (names.has(score.playerId)) score.name = names.get(score.playerId);
     });
     room.gameState = { status, state, leaderboard: scores };
+
     if (status.currentTurn > room.lastTurn) {
       room.lastTurn = status.currentTurn;
       io?.emit("game:tick:complete", {
@@ -411,17 +435,30 @@ async function pollGame() {
         message: "Lượt game đã cập nhật.",
       });
     }
-    if (status.currentTurn >= 1 && room.botFile) {
-      try {
-        await fs.promises.unlink(room.botFile);
-        room.botFile = null;
-        room.submissionLog.push({ event: "source-deleted", turn: status.currentTurn, at: Date.now() });
-        appendOutput(room, "system", "Đã xóa file mã nguồn sau lượt 1.");
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-        room.botFile = null;
+
+    if (status.currentTurn >= 1) {
+      let deletedAny = false;
+      for (const member of room.members) {
+        if (member.customBot?.filePath) {
+          try {
+            await fs.promises.unlink(member.customBot.filePath);
+            deletedAny = true;
+          } catch (error) {
+            if (error.code !== "ENOENT") throw error;
+          }
+          member.customBot.filePath = null;
+        }
+      }
+      if (deletedAny) {
+        room.submissionLog.push({
+          event: "source-deleted",
+          turn: status.currentTurn,
+          at: Date.now(),
+        });
+        appendOutput(room, "system", "Đã xóa toàn bộ file mã nguồn bot sau lượt 1.");
       }
     }
+
     if (status.status === "finished") {
       await finishActiveRoom(room, status);
     } else {
@@ -442,15 +479,19 @@ async function startRoom(room, settings) {
     if (room.gameStatus === "playing" || room.gameStatus === "starting") {
       throw new HttpError(409, "Phòng đang có trận đấu.");
     }
-    if (room.members.length < 2) throw new HttpError(400, "Cần ít nhất 2 người chơi để bắt đầu.");
-    if (room.members.some((member) => !member.ready)) {
-      throw new HttpError(400, "Mọi người chơi cần chọn bot trước khi bắt đầu.");
+    if (room.members.length < 2) {
+      throw new HttpError(400, "Cần ít nhất 2 người chơi để bắt đầu.");
     }
-    const info = await getCoreInfo();
+    if (room.members.some((member) => !member.ready)) {
+      throw new HttpError(400, "Mọi người chơi cần nộp bot trước khi bắt đầu.");
+    }
+
+    const info = await getCoreInfo(true);
     const mapId = settings.mapId || info.maps?.[0]?.id;
     if (!info.maps?.some((map) => map.id === mapId)) {
       throw new HttpError(400, "Bản đồ không hợp lệ.");
     }
+
     const tickInterval = Number(settings.tickInterval);
     const maxTurns = Number(settings.maxTurns);
     if (!Number.isInteger(tickInterval) || tickInterval < 50 || tickInterval > 60000) {
@@ -459,40 +500,91 @@ async function startRoom(room, settings) {
     if (!Number.isInteger(maxTurns) || maxTurns < 10 || maxTurns > 5000) {
       throw new HttpError(400, "Số lượt tối đa phải từ 10 đến 5000.");
     }
-    const customMember = room.members.find((member) => member.customBot);
-    if (customMember && (IS_PRODUCTION || customMember.id !== room.hostPlayerId)) {
-      throw new HttpError(403, "Bot tải lên chỉ chạy bởi chủ phòng trên máy local.");
+
+    const customMembers = room.members.filter((member) => member.customBot);
+    if (customMembers.length > 0 && !ALLOW_CUSTOM_JS_BOT) {
+      throw new HttpError(403, "Chức năng chạy bot JS tùy chỉnh đang bị tắt trên máy chủ.");
     }
-    const seats = room.members.map((member) =>
-      member.customBot ? "me" : `bot:${member.botLevel}`,
-    );
+
+    // Ghế custom đầu tiên dùng "me", các ghế custom tiếp theo thử "human" (fallback "me" nếu core chỉ nhận "me")
+    let customCount = 0;
+    const primarySeats = room.members.map((member) => {
+      if (!member.customBot) return `bot:${member.botLevel}`;
+      customCount += 1;
+      return customCount === 1 ? "me" : "human";
+    });
+
     room.settings = { mapId, tickInterval, maxTurns };
     room.result = null;
     room.runnerOutput = [];
     room.gameStatus = "starting";
     room.lastTurn = -1;
-    room.seatMap = room.members.map((member, index) => ({
-      playerId: member.id,
-      gamePlayerId: member.customBot ? "me" : `bot-${index + 1}`,
-    }));
     activeRoomId = room.id;
     touchRoom(room);
     emitRoom(room);
-    await coreRequest("/api/kit/match", {
-      method: "POST",
-      body: { seats, preset: mapId, tickInterval, maxTurns },
-    });
+
+    let matchRes;
+    try {
+      matchRes = await coreRequest("/api/kit/match", {
+        method: "POST",
+        body: { seats: primarySeats, preset: mapId, tickInterval, maxTurns },
+      });
+    } catch (err) {
+      if (customCount > 1) {
+        const fallbackSeats = room.members.map((member) =>
+          member.customBot ? "me" : `bot:${member.botLevel}`,
+        );
+        matchRes = await coreRequest("/api/kit/match", {
+          method: "POST",
+          body: { seats: fallbackSeats, preset: mapId, tickInterval, maxTurns },
+        });
+      } else {
+        throw err;
+      }
+    }
     matchCreated = true;
+
+    const updatedInfo = await getCoreInfo(true);
+    const humans = Array.isArray(matchRes?.humans)
+      ? matchRes.humans
+      : Array.isArray(updatedInfo?.humans)
+        ? updatedInfo.humans
+        : [];
+
+    let humanIndex = 0;
+    room.seatMap = room.members.map((member, index) => {
+      if (member.customBot) {
+        const humanSeat = humans[humanIndex] || humans[0];
+        humanIndex += 1;
+        return {
+          playerId: member.id,
+          gamePlayerId: humanSeat?.playerId || humanSeat?.code || "me",
+          humanSeat,
+        };
+      }
+      return {
+        playerId: member.id,
+        gamePlayerId: `bot-${index + 1}`,
+        humanSeat: null,
+      };
+    });
+
     await coreRequest("/api/kit/start", { method: "POST" });
     room.gameStatus = "playing";
-    if (customMember) {
-      room.botFile = customMember.customBot.filePath;
-      startBot(room, customMember, info);
+
+    for (const seat of room.seatMap) {
+      if (seat.humanSeat) {
+        const member = getMember(room, seat.playerId);
+        if (member?.customBot) {
+          startMemberBot(room, member, seat.humanSeat, updatedInfo.gameId || info.gameId);
+        }
+      }
     }
+
     emitRoom(room);
-    io?.emit("kit:match", { gameId: info.gameId });
+    io?.emit("kit:match", { gameId: updatedInfo.gameId || info.gameId });
   } catch (error) {
-    if (room.botProcess) stopBot(room);
+    stopAllBots(room);
     if (activeRoomId === room.id) {
       activeRoomId = null;
       room.gameStatus = "waiting";
@@ -509,92 +601,65 @@ async function startRoom(room, settings) {
   }
 }
 
-function pythonExecutable() {
-  if (process.platform === "win32") {
-    const candidate = path.join(ROOT, "runtime", "python", "python.exe");
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return "python3";
-}
-
-function validateBotCode(code, language) {
-  if (language === "js") {
-    try {
-      new vm.Script(code, { filename: "submitted-bot.js" });
-    } catch (error) {
-      throw new HttpError(400, `JavaScript không hợp lệ: ${error.message}`);
-    }
-    return;
-  }
-  const result = spawnSync(
-    pythonExecutable(),
-    ["-I", "-c", "import ast,sys; ast.parse(sys.stdin.read())"],
-    { input: code, encoding: "utf8", timeout: 3000, windowsHide: true },
-  );
-  if (result.error) {
-    throw new HttpError(503, `Không kiểm tra được cú pháp Python: ${result.error.message}`);
-  }
-  if (result.status !== 0) {
-    throw new HttpError(400, `Python không hợp lệ: ${(result.stderr || "lỗi cú pháp").trim()}`);
+function validateJsCode(code) {
+  try {
+    new vm.Script(code, { filename: "submitted-bot.js" });
+  } catch (error) {
+    throw new HttpError(400, `Cú pháp JavaScript không hợp lệ: ${error.message}`);
   }
 }
 
 async function saveBotSubmission(req, room) {
-  if (!BOT_UPLOADS_LOCAL || !isLoopback(req)) {
-    throw new HttpError(403, "Tải code JS/Python chỉ bật trên máy local và không hỗ trợ trên Render.");
+  if (!ALLOW_CUSTOM_JS_BOT) {
+    throw new HttpError(403, "Chức năng nộp bot JS đang tắt trên máy chủ.");
   }
   const member = getMember(room, req.session.playerId);
-  if (!member || member.id !== room.hostPlayerId) {
-    throw new HttpError(403, "Chỉ chủ phòng local được chạy code bot tải lên.");
+  if (!member) {
+    throw new HttpError(403, "Bạn không thuộc phòng này.");
   }
   if (room.gameStatus === "playing" || room.gameStatus === "starting") {
     throw new HttpError(409, "Không thể thay bot khi trận đang chạy.");
   }
-  if (typeof req.body.code !== "string" || !req.body.code.trim()) {
-    throw new HttpError(400, "Hãy dán code bot hoặc chọn tệp.");
+  if (typeof req.body?.code !== "string" || !req.body.code.trim()) {
+    throw new HttpError(400, "Hãy dán code bot JavaScript hoặc chọn tệp .js.");
   }
+
   const code = req.body.code;
   const size = Buffer.byteLength(code, "utf8");
-  if (size >= MAX_CODE_BYTES) throw new HttpError(413, "Code bot phải nhỏ hơn 64 KB.");
+  if (size >= MAX_CODE_BYTES) {
+    throw new HttpError(413, "Code bot phải nhỏ hơn 64 KB.");
+  }
+
   const languageOption = req.body.language || "auto";
-  let language = languageOption;
-  if (language === "auto") {
-    const fileName = String(req.body.fileName || "");
-    const hasPythonSyntax =
-      /^\s*def\s+\w+\s*\(/m.test(code) ||
-      /^\s*from\s+[\w.]+\s+import\b/m.test(code) ||
-      /^\s*import\s+[\w.]+(?:\s*,\s*[\w.]+)*\s*$/m.test(code);
-    if (/\.py$/i.test(fileName) || hasPythonSyntax) {
-      language = "py";
-    } else {
-      language = "js";
-    }
+  if (!["auto", "js"].includes(languageOption)) {
+    throw new HttpError(400, "Máy chủ chỉ hỗ trợ bot JavaScript (.js).");
   }
-  if (!["js", "py"].includes(language)) {
-    throw new HttpError(400, "Ngôn ngữ phải là JavaScript, Python hoặc Tự nhận diện.");
-  }
+
   const fileName = String(req.body.fileName || "");
-  if (fileName && !new RegExp(`\\.${language}$`, "i").test(fileName)) {
-    throw new HttpError(400, `Tệp phải có phần mở rộng .${language}.`);
+  if (fileName && !/\.js$/i.test(fileName)) {
+    throw new HttpError(400, "Tệp tải lên phải có phần mở rộng .js.");
   }
-  validateBotCode(code, language);
+
+  validateJsCode(code);
+
   const roomDir = path.join(BOT_TMP_DIR, room.id);
   await fs.promises.mkdir(roomDir, { recursive: true });
-  const filePath = path.join(roomDir, `${member.id}.${language}`);
+  const filePath = path.join(roomDir, `${member.id}.js`);
   await fs.promises.writeFile(filePath, code, { encoding: "utf8", mode: 0o600 });
-  member.customBot = { language, filePath, size };
+
+  member.customBot = { language: "js", filePath, size };
   member.botLevel = null;
   member.ready = true;
   room.submissionLog.push({
     playerId: member.id,
     displayName: member.displayName,
-    language: language === "js" ? "JavaScript" : "Python",
+    language: "JavaScript",
     size,
     at: Date.now(),
   });
   touchRoom(room);
   emitRoom(room);
-  return { language, size };
+  return { language: "js", size };
 }
 
 function asyncRoute(handler) {
@@ -603,7 +668,7 @@ function asyncRoute(handler) {
 
 async function ensureCore() {
   const entry = path.join(CORE_DIR, "server.js");
-  coreProcess = spawn(process.execPath, [entry], {
+  coreProcess = spawn(getNodeRuntime(), [entry], {
     cwd: ROOT,
     env: {
       ...process.env,
@@ -621,10 +686,11 @@ async function ensureCore() {
     console.error(`Game core exited (code=${code}, signal=${signal || "none"}).`);
     coreProcess = null;
   });
+
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     if (!coreProcess || coreProcess.exitCode !== null) {
-      throw new Error(`Game core exited before becoming ready. Port ${CORE_PORT} may already be in use.`);
+      throw new Error(`Game core exited before becoming ready on port ${CORE_PORT}.`);
     }
     try {
       await coreRequest("/api/kit/info", { timeout: 1000 });
@@ -645,111 +711,161 @@ function createApp() {
 
   app.get("/api/config", (req, res) => {
     res.json({
-      botUploadsLocalOnly: BOT_UPLOADS_LOCAL,
+      botUploadsLocalOnly: ALLOW_CUSTOM_JS_BOT,
+      allowCustomJsBot: ALLOW_CUSTOM_JS_BOT,
+      supportedLanguages: ["js"],
       roomCapacity: ROOM_CAPACITY,
       roomTtlMs: ROOM_TTL_MS,
     });
   });
-  app.get("/api/maps", asyncRoute(async (req, res) => {
-    res.json(publicCoreInfo(await getCoreInfo()));
-  }));
+
+  app.get(
+    "/api/maps",
+    asyncRoute(async (req, res) => {
+      res.json(publicCoreInfo(await getCoreInfo()));
+    }),
+  );
+
   app.get("/api/rooms", (req, res) => res.json({ rooms: lobbySnapshot() }));
-  app.post("/api/rooms", asyncRoute(async (req, res) => {
-    const displayName = normalizeName(req.body?.displayName);
-    validatePassword(req.body?.password);
-    if (rooms.size >= 200) throw new HttpError(503, "Đã đạt giới hạn phòng hiện tại.");
-    let id = randomHex(8);
-    while (rooms.has(id)) id = randomHex(8);
-    const member = { id: randomHex(8), displayName, ready: false, botLevel: null, customBot: null };
-    const room = createRoomState(id, hashPassword(req.body.password), member);
-    rooms.set(id, room);
-    const token = createSession(room, member);
-    touchRoom(room);
-    emitRoom(room);
-    res.status(201).json({
-      room: { ...roomSnapshot(room), currentPlayerId: member.id, isHost: true },
-      sessionToken: token,
-    });
-  }));
-  app.post("/api/rooms/:roomId/join", asyncRoute(async (req, res) => {
-    const room = rooms.get(req.params.roomId);
-    if (!room) throw new HttpError(404, "Không tìm thấy phòng.");
-    if (room.gameStatus === "playing" || room.gameStatus === "starting") {
-      throw new HttpError(409, "Trận đang diễn ra; hiện không thể vào thêm người chơi.");
-    }
-    if (room.members.length >= ROOM_CAPACITY) throw new HttpError(409, "Phòng đã đủ 4 người.");
-    if (typeof req.body?.password !== "string" || !verifyPassword(req.body.password, room.passwordHash)) {
-      throw new HttpError(403, "Mật khẩu phòng không chính xác.");
-    }
-    const member = {
-      id: randomHex(8),
-      displayName: normalizeName(req.body?.displayName),
-      ready: false,
-      botLevel: null,
-      customBot: null,
-    };
-    room.members.push(member);
-    const token = createSession(room, member);
-    touchRoom(room);
-    emitRoom(room);
-    res.status(201).json({
-      room: { ...roomSnapshot(room), currentPlayerId: member.id, isHost: false },
-      sessionToken: token,
-    });
-  }));
+
+  app.post(
+    "/api/rooms",
+    asyncRoute(async (req, res) => {
+      const displayName = normalizeName(req.body?.displayName);
+      validatePassword(req.body?.password);
+      if (rooms.size >= 200) throw new HttpError(503, "Đã đạt giới hạn phòng hiện tại.");
+
+      let id = randomHex(8);
+      while (rooms.has(id)) id = randomHex(8);
+
+      const member = {
+        id: randomHex(8),
+        displayName,
+        ready: false,
+        botLevel: null,
+        customBot: null,
+        botProcess: null,
+      };
+      const room = createRoomState(id, hashPassword(req.body.password), member);
+      rooms.set(id, room);
+      const token = createSession(room, member);
+      touchRoom(room);
+      emitRoom(room);
+
+      res.status(201).json({
+        room: { ...roomSnapshot(room), currentPlayerId: member.id, isHost: true },
+        sessionToken: token,
+      });
+    }),
+  );
+
+  app.post(
+    "/api/rooms/:roomId/join",
+    asyncRoute(async (req, res) => {
+      const room = rooms.get(req.params.roomId);
+      if (!room) throw new HttpError(404, "Không tìm thấy phòng.");
+      if (room.gameStatus === "playing" || room.gameStatus === "starting") {
+        throw new HttpError(409, "Trận đang diễn ra; hiện không thể vào thêm người chơi.");
+      }
+      if (room.members.length >= ROOM_CAPACITY) {
+        throw new HttpError(409, "Phòng đã đủ 4 người.");
+      }
+      if (
+        typeof req.body?.password !== "string" ||
+        !verifyPassword(req.body.password, room.passwordHash)
+      ) {
+        throw new HttpError(403, "Mật khẩu phòng không chính xác.");
+      }
+
+      const member = {
+        id: randomHex(8),
+        displayName: normalizeName(req.body?.displayName),
+        ready: false,
+        botLevel: null,
+        customBot: null,
+        botProcess: null,
+      };
+      room.members.push(member);
+      const token = createSession(room, member);
+      touchRoom(room);
+      emitRoom(room);
+
+      res.status(201).json({
+        room: { ...roomSnapshot(room), currentPlayerId: member.id, isHost: false },
+        sessionToken: token,
+      });
+    }),
+  );
+
   app.get("/api/rooms/:roomId", requireSession, (req, res) => {
     const room = requireRoomSession(req, req.params.roomId);
     res.json({
       room: {
-        ...roomSnapshot(room, req.session.isHost),
+        ...roomSnapshot(room, true),
         currentPlayerId: req.session.playerId,
         isHost: req.session.playerId === room.hostPlayerId,
       },
     });
   });
-  app.post("/api/rooms/:roomId/bot", requireSession, asyncRoute(async (req, res) => {
-    const room = requireRoomSession(req, req.params.roomId);
-    const member = getMember(room, req.session.playerId);
-    if (room.gameStatus === "playing" || room.gameStatus === "starting") {
-      throw new HttpError(409, "Trận đang diễn ra.");
-    }
-    const levels = (await getCoreInfo()).botLevels || [];
-    if (!levels.some((level) => level.id === req.body?.botLevel)) {
-      throw new HttpError(400, "Bot tích hợp không hợp lệ.");
-    }
-    if (member.customBot) {
-      try {
-        await fs.promises.unlink(member.customBot.filePath);
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
+
+  app.post(
+    "/api/rooms/:roomId/bot",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const room = requireRoomSession(req, req.params.roomId);
+      const member = getMember(room, req.session.playerId);
+      if (room.gameStatus === "playing" || room.gameStatus === "starting") {
+        throw new HttpError(409, "Trận đang diễn ra.");
       }
-    }
-    member.customBot = null;
-    member.botLevel = req.body.botLevel;
-    member.ready = true;
-    room.submissionLog.push({
-      playerId: member.id,
-      displayName: member.displayName,
-      language: `Bot tích hợp: ${req.body.botLevel}`,
-      at: Date.now(),
-    });
-    touchRoom(room);
-    emitRoom(room);
-    res.json({ room: roomSnapshot(room) });
-  }));
-  app.post("/api/rooms/:roomId/submit", requireSession, asyncRoute(async (req, res) => {
-    const room = requireRoomSession(req, req.params.roomId);
-    const submission = await saveBotSubmission(req, room);
-    res.json({ success: true, ...submission, room: roomSnapshot(room, true) });
-  }));
-  app.post("/api/rooms/:roomId/start", requireSession, asyncRoute(async (req, res) => {
-    const room = requireRoomSession(req, req.params.roomId);
-    if (req.session.playerId !== room.hostPlayerId) {
-      throw new HttpError(403, "Chỉ chủ phòng được bắt đầu trận.");
-    }
-    await startRoom(room, req.body || {});
-    res.json({ success: true, room: roomSnapshot(room, true) });
-  }));
+      const levels = (await getCoreInfo()).botLevels || [];
+      if (!levels.some((level) => level.id === req.body?.botLevel)) {
+        throw new HttpError(400, "Bot tích hợp không hợp lệ.");
+      }
+      if (member.customBot?.filePath) {
+        try {
+          await fs.promises.unlink(member.customBot.filePath);
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
+      member.customBot = null;
+      member.botLevel = req.body.botLevel;
+      member.ready = true;
+      room.submissionLog.push({
+        playerId: member.id,
+        displayName: member.displayName,
+        language: `Bot tích hợp: ${req.body.botLevel}`,
+        at: Date.now(),
+      });
+      touchRoom(room);
+      emitRoom(room);
+      res.json({ room: roomSnapshot(room) });
+    }),
+  );
+
+  app.post(
+    "/api/rooms/:roomId/submit",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const room = requireRoomSession(req, req.params.roomId);
+      const submission = await saveBotSubmission(req, room);
+      res.json({ success: true, ...submission, room: roomSnapshot(room, true) });
+    }),
+  );
+
+  app.post(
+    "/api/rooms/:roomId/start",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const room = requireRoomSession(req, req.params.roomId);
+      if (req.session.playerId !== room.hostPlayerId) {
+        throw new HttpError(403, "Chỉ chủ phòng được bắt đầu trận.");
+      }
+      await startRoom(room, req.body || {});
+      res.json({ success: true, room: roomSnapshot(room, true) });
+    }),
+  );
+
   app.post("/api/rooms/:roomId/replay", requireSession, (req, res) => {
     const room = requireRoomSession(req, req.params.roomId);
     if (req.session.playerId !== room.hostPlayerId) {
@@ -758,6 +874,7 @@ function createApp() {
     touchRoom(room);
     res.json({ success: true, room: roomSnapshot(room, true) });
   });
+
   app.post("/api/rooms/:roomId/chat", requireSession, (req, res) => {
     const room = requireRoomSession(req, req.params.roomId);
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
@@ -778,60 +895,86 @@ function createApp() {
     io.to(`room:${room.id}`).emit("room:chat", message);
     res.status(201).json({ message });
   });
+
   app.get("/api/rooms/:roomId/chat", requireSession, (req, res) => {
     const room = requireRoomSession(req, req.params.roomId);
     res.json({ messages: room.chat || [] });
   });
-  app.post("/api/rooms/:roomId/close", requireSession, asyncRoute(async (req, res) => {
-    const room = requireRoomSession(req, req.params.roomId);
-    if (req.session.playerId !== room.hostPlayerId) {
-      throw new HttpError(403, "Chỉ chủ phòng được đóng phòng.");
-    }
-    await deleteRoom(room.id);
-    res.json({ success: true });
-  }));
 
-  app.get("/api/kit/info", asyncRoute(async (req, res) => {
-    res.json(publicCoreInfo(await getCoreInfo()));
-  }));
-  app.get("/api/kit/actions", asyncRoute(async (req, res) => {
-    const player = String(req.query.player || "me").replace(/[^a-zA-Z0-9_-]/g, "");
-    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
-    res.json(await coreRequest(`/api/kit/actions?player=${encodeURIComponent(player)}&limit=${limit}`));
-  }));
-  app.get("/api/game/local/:view", asyncRoute(async (req, res) => {
-    if (!["status", "state", "players", "leaderboard", "history", "result"].includes(req.params.view)) {
-      throw new HttpError(404, "Game endpoint không tồn tại.");
-    }
-    const data = await coreRequest(`/api/game/local/${req.params.view}`);
-    const room = activeRoomId ? rooms.get(activeRoomId) : null;
-    if (room && room.seatMap.length) {
-      const names = new Map(
-        room.seatMap.map((seat) => [
-          seat.gamePlayerId,
-          getMember(room, seat.playerId)?.displayName || seat.gamePlayerId,
-        ]),
-      );
-      if (req.params.view === "state" && Array.isArray(data.players)) {
-        data.players.forEach((player) => {
-          if (names.has(player.playerId)) player.name = names.get(player.playerId);
-        });
-      } else if (req.params.view === "players" && Array.isArray(data.players)) {
-        data.players.forEach((player) => {
-          if (names.has(player.playerId)) player.name = names.get(player.playerId);
-        });
-      } else if (req.params.view === "leaderboard" && Array.isArray(data.leaderboard)) {
-        data.leaderboard.forEach((player) => {
-          if (names.has(player.playerId)) player.name = names.get(player.playerId);
-        });
-      } else if (req.params.view === "result" && Array.isArray(data.finalScores)) {
-        data.finalScores.forEach((player) => {
-          if (names.has(player.playerId)) player.name = names.get(player.playerId);
-        });
+  app.post(
+    "/api/rooms/:roomId/close",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const room = requireRoomSession(req, req.params.roomId);
+      if (req.session.playerId !== room.hostPlayerId) {
+        throw new HttpError(403, "Chỉ chủ phòng được đóng phòng.");
       }
-    }
-    res.json(data);
-  }));
+      await deleteRoom(room.id);
+      res.json({ success: true });
+    }),
+  );
+
+  app.get(
+    "/api/kit/info",
+    asyncRoute(async (req, res) => {
+      res.json(publicCoreInfo(await getCoreInfo()));
+    }),
+  );
+
+  app.get(
+    "/api/kit/actions",
+    asyncRoute(async (req, res) => {
+      const player = String(req.query.player || "me").replace(/[^a-zA-Z0-9_-]/g, "");
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
+      res.json(
+        await coreRequest(
+          `/api/kit/actions?player=${encodeURIComponent(player)}&limit=${limit}`,
+        ),
+      );
+    }),
+  );
+
+  app.get(
+    "/api/game/local/:view",
+    asyncRoute(async (req, res) => {
+      if (
+        !["status", "state", "players", "leaderboard", "history", "result"].includes(
+          req.params.view,
+        )
+      ) {
+        throw new HttpError(404, "Game endpoint không tồn tại.");
+      }
+      const data = await coreRequest(`/api/game/local/${req.params.view}`);
+      const room = activeRoomId ? rooms.get(activeRoomId) : null;
+      if (room && room.seatMap.length) {
+        const names = new Map(
+          room.seatMap.map((seat) => [
+            seat.gamePlayerId,
+            getMember(room, seat.playerId)?.displayName || seat.gamePlayerId,
+          ]),
+        );
+        if (req.params.view === "state" && Array.isArray(data.players)) {
+          data.players.forEach((player) => {
+            if (names.has(player.playerId)) player.name = names.get(player.playerId);
+          });
+        } else if (req.params.view === "players" && Array.isArray(data.players)) {
+          data.players.forEach((player) => {
+            if (names.has(player.playerId)) player.name = names.get(player.playerId);
+          });
+        } else if (req.params.view === "leaderboard" && Array.isArray(data.leaderboard)) {
+          data.leaderboard.forEach((player) => {
+            if (names.has(player.playerId)) player.name = names.get(player.playerId);
+          });
+        } else if (req.params.view === "result" && Array.isArray(data.finalScores)) {
+          data.finalScores.forEach((player) => {
+            if (names.has(player.playerId)) player.name = names.get(player.playerId);
+          });
+        }
+      }
+      res.json(data);
+    }),
+  );
+
   app.use("/api", (req, res) => {
     res.status(404).json({ error: "API endpoint không được công khai." });
   });
@@ -853,6 +996,7 @@ function createApp() {
     socket.data.session = session;
     next();
   });
+
   io.on("connection", (socket) => {
     socket.emit("connection:status", { connected: true });
     socket.emit("lobby:update", lobbySnapshot());
@@ -862,17 +1006,19 @@ function createApp() {
       if (room && getMember(room, session.playerId)) {
         socket.join(`room:${room.id}`);
         socket.join(`player:${session.playerId}`);
-        socket.emit("room:update", roomSnapshot(room, session.isHost));
+        socket.emit("room:update", roomSnapshot(room, true));
         socket.emit("room:chat:history", room.chat || []);
       }
     }
     socket.on("watch", () => {
       const room = activeRoomId ? rooms.get(activeRoomId) : null;
       if (room && session?.roomId === room.id) {
-        socket.emit("room:update", roomSnapshot(room, session.isHost));
+        socket.emit("room:update", roomSnapshot(room, true));
       }
     });
-    socket.on("disconnect", () => socket.emit("connection:status", { connected: false }));
+    socket.on("disconnect", () => {
+      socket.emit("connection:status", { connected: false });
+    });
   });
 
   app.use((error, req, res, next) => {
@@ -883,54 +1029,49 @@ function createApp() {
       error: status >= 500 ? "Lỗi máy chủ nội bộ." : error.message,
     });
   });
+
   return { app, io, server };
 }
 
 async function main() {
   await fs.promises.mkdir(BOT_TMP_DIR, { recursive: true });
   await ensureCore();
-  const { io: socketServer, server } = createApp();
+  const { server } = createApp();
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(PORT, HOST, resolve);
   });
+
   console.log(`Online Arena listening on http://${HOST}:${PORT}`);
   console.log(`Game core listening internally on ${CORE_URL}`);
-  if (IS_PRODUCTION) console.log("Custom JS/Python bot uploads are disabled in production.");
+  console.log(`Custom JS bot runner: ${ALLOW_CUSTOM_JS_BOT ? "ENABLED" : "DISABLED"}`);
+
   const pollTimer = setInterval(() => {
-    void pollGame().catch((error) => console.error("Game polling failed:", error.message));
-  }, 400);
+    void pollGame().catch((error) => {
+      console.error("Game poll error:", error.message);
+    });
+  }, 250);
   pollTimer.unref?.();
 
-  let closing = false;
-  const close = async () => {
-    if (closing) return;
-    closing = true;
+  const shutdown = () => {
     clearInterval(pollTimer);
     for (const room of rooms.values()) {
-      if (room.expiryTimer) clearTimeout(room.expiryTimer);
-      stopBot(room);
+      stopAllBots(room);
     }
-    await new Promise((resolve) => socketServer.close(resolve));
-    await fs.promises.rm(BOT_TMP_DIR, { recursive: true, force: true });
     if (coreProcess && coreProcess.exitCode === null) {
       coreProcess.kill("SIGTERM");
-      await Promise.race([
-        new Promise((resolve) => coreProcess?.once("exit", resolve)),
-        delay(3000),
-      ]);
-      if (coreProcess && coreProcess.exitCode === null) coreProcess.kill("SIGKILL");
     }
+    server.close(() => process.exit(0));
   };
-  for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.once(signal, () => {
-      void close().finally(() => process.exit(0));
-    });
-  }
+
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
 }
 
 main().catch((error) => {
-  console.error("Online Arena startup failed:", error);
-  if (coreProcess && coreProcess.exitCode === null) coreProcess.kill("SIGTERM");
-  process.exitCode = 1;
+  console.error("Fatal startup error:", error);
+  if (coreProcess && coreProcess.exitCode === null) {
+    coreProcess.kill("SIGTERM");
+  }
+  process.exit(1);
 });
